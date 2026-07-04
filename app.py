@@ -5,6 +5,8 @@
 页面：http://localhost:5000/        点菜页
      http://localhost:5000/admin   管理页（手动添加菜）
 """
+import os
+
 from flask import Flask, jsonify, request, send_from_directory
 
 import database
@@ -54,6 +56,21 @@ def api_random():
         "note": None if len(picked) == count
                 else f"菜品库不足以凑齐 {count} 道主料互不重复的菜，已选出 {len(picked)} 道",
     })
+
+
+@app.delete("/api/dishes/<int:dish_id>")
+def api_delete_dish(dish_id):
+    dish = database.get_dish(dish_id)
+    if dish is None:
+        return jsonify({"error": "菜品不存在"}), 404
+    image_path = database.delete_dish(dish_id)
+    if image_path:
+        file_path = os.path.join(app.static_folder, image_path.lstrip("/").replace("/", os.sep))
+        try:
+            os.remove(file_path)
+        except OSError:
+            pass  # 配图文件不存在或被占用不影响删除
+    return jsonify({"ok": True, "name": dish["name"]})
 
 
 @app.post("/api/notify")
@@ -107,11 +124,12 @@ def api_add_dish():
         return jsonify({"error": f"「{name}」已存在"}), 409
 
     emoji = (data.get("emoji") or "🍽️").strip() or "🍽️"
-    image_path = generate_dish_image(name, category, emoji)
+    fancy_name = (data.get("fancy_name") or "").strip() or None
+    image_path = generate_dish_image(name, category, emoji, fancy_name=fancy_name)
     dish_id = database.insert_dish(
         conn,
         name=name,
-        fancy_name=(data.get("fancy_name") or "").strip() or None,
+        fancy_name=fancy_name,
         category=category,
         cook_method=cook_method,
         flavor=(data.get("flavor") or "").strip() or None,

@@ -39,8 +39,10 @@ SVG_TEMPLATE = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">
   <circle cx="400" cy="300" r="195" fill="none" stroke="{accent}" stroke-opacity="0.25" stroke-width="4"/>
   <circle cx="400" cy="300" r="158" fill="none" stroke="{accent}" stroke-opacity="0.15" stroke-width="2"/>
   <text x="400" y="352" font-size="170" text-anchor="middle">{emoji}</text>
-  <text x="400" y="565" font-size="42" text-anchor="middle" font-weight="bold"
-        fill="{accent}" font-family="'Microsoft YaHei','PingFang SC',sans-serif">{name}</text>
+  <text x="400" y="548" font-size="36" text-anchor="middle" font-weight="bold" font-style="italic"
+        fill="{accent}" font-family="Georgia,'Microsoft YaHei','PingFang SC',serif">{title}</text>
+  <text x="400" y="584" font-size="20" text-anchor="middle" opacity="0.6"
+        fill="{accent}" font-family="'Microsoft YaHei','PingFang SC',sans-serif">{subtitle}</text>
 </svg>
 """
 
@@ -51,12 +53,16 @@ def image_filename(name: str) -> str:
     return f"dish_{digest}.svg"
 
 
-def generate_dish_image(name: str, category: str, emoji: str = "🍽️") -> str:
-    """生成一张菜品插画，返回相对 URL 路径（存入数据库用）。"""
+def generate_dish_image(name: str, category: str, emoji: str = "🍽️",
+                        fancy_name: str = None) -> str:
+    """生成一张菜品插画，返回相对 URL 路径（存入数据库用）。
+    图片主标题优先用洋气菜名（fancy_name），家常名作为小字副标题。"""
     os.makedirs(IMAGES_DIR, exist_ok=True)
     bg1, bg2, plate, accent = PALETTES.get(category, DEFAULT_PALETTE)
+    title = fancy_name or name
+    subtitle = name if fancy_name else ""
     svg = SVG_TEMPLATE.format(bg1=bg1, bg2=bg2, plate=plate, accent=accent,
-                              emoji=emoji, name=name)
+                              emoji=emoji, title=title, subtitle=subtitle)
     filename = image_filename(name)
     with open(os.path.join(IMAGES_DIR, filename), "w", encoding="utf-8") as f:
         f.write(svg)

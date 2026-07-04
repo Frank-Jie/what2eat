@@ -53,7 +53,8 @@ def init_db():
     count = conn.execute("SELECT COUNT(*) FROM dishes").fetchone()[0]
     if count == 0:
         for dish in DISHES:
-            image_path = generate_dish_image(dish["name"], dish["category"], dish["emoji"])
+            image_path = generate_dish_image(dish["name"], dish["category"], dish["emoji"],
+                                             fancy_name=dish.get("fancy_name"))
             insert_dish(
                 conn,
                 name=dish["name"],
@@ -188,6 +189,19 @@ def pick_random_dishes(count):
         if len(picked) >= count:
             return picked
     return picked  # 池子不够大时，返回能凑到的最多数量
+
+
+def delete_dish(dish_id):
+    """删除一道菜（关联食材记录级联删除），返回被删菜品的 image_path（无此菜返回 None）。"""
+    conn = get_conn()
+    row = conn.execute("SELECT image_path FROM dishes WHERE id = ?", (dish_id,)).fetchone()
+    if row is None:
+        conn.close()
+        return None
+    conn.execute("DELETE FROM dishes WHERE id = ?", (dish_id,))
+    conn.commit()
+    conn.close()
+    return row["image_path"] or ""
 
 
 def _category_quota(count):

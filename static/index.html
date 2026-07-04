@@ -56,11 +56,22 @@
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
 
   .card {
+    position: relative;
     background: var(--card); border-radius: 14px; overflow: hidden;
     box-shadow: var(--shadow); cursor: pointer;
     transition: transform .15s, box-shadow .2s;
     border: 2px solid transparent;
   }
+  .del-dish {
+    position: absolute; top: 8px; right: 8px; z-index: 2;
+    border: none; border-radius: 999px; cursor: pointer;
+    background: rgba(255,255,255,.92); color: var(--muted);
+    padding: 5px 10px; font-size: 13px; box-shadow: 0 1px 6px rgba(0,0,0,.15);
+    opacity: 0; transition: opacity .15s, background .15s;
+  }
+  .card:hover .del-dish { opacity: 1; }
+  .del-dish:hover { background: #fff; color: #c0392b; }
+  .del-dish.arm { opacity: 1; background: #c0392b; color: #fff; font-weight: bold; }
   .card:hover { transform: translateY(-3px); box-shadow: 0 6px 18px rgba(80, 60, 40, .14); }
   .card.picked { border-color: var(--accent); }
   .card img { width: 100%; aspect-ratio: 4/3; display: block; object-fit: cover; background: #f4ece3; }
@@ -246,8 +257,9 @@ const $ = s => document.querySelector(s);
 let allDishes = [];
 let lastPickedIds = [];
 
-function cardHTML(d, picked) {
+function cardHTML(d, picked, deletable) {
   return `<div class="card ${picked ? 'picked' : ''}" onclick="openDish(${d.id})">
+    ${deletable ? `<button class="del-dish" onclick="deleteDish(event, ${d.id})" title="删除这道菜">🗑</button>` : ''}
     <img src="${d.image_path}" alt="${d.name}" loading="lazy">
     <div class="body">
       <div class="name">${d.name}</div>
@@ -265,8 +277,27 @@ function cardHTML(d, picked) {
 async function loadAll() {
   allDishes = await (await fetch('/api/dishes')).json();
   $('#all-grid').innerHTML = allDishes.length
-    ? allDishes.map(d => cardHTML(d, false)).join('')
+    ? allDishes.map(d => cardHTML(d, false, true)).join('')
     : '<p class="empty">还没有菜品，去管理页添加吧</p>';
+}
+
+/* ---------- 删除菜品（两次点击确认） ---------- */
+async function deleteDish(event, id) {
+  event.stopPropagation();
+  const btn = event.currentTarget;
+  if (!btn.classList.contains('arm')) {
+    btn.classList.add('arm');
+    btn.textContent = '确认删除?';
+    setTimeout(() => {
+      btn.classList.remove('arm');
+      btn.textContent = '🗑';
+    }, 3000);
+    return;
+  }
+  const res = await fetch(`/api/dishes/${id}`, { method: 'DELETE' });
+  const data = await res.json();
+  if (!res.ok) { alert(data.error); return; }
+  loadAll();
 }
 
 /* ---------- 抽卡动效 ---------- */
