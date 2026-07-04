@@ -13,7 +13,25 @@ from image_gen import generate_dish_image
 
 app = Flask(__name__, static_folder="static", static_url_path="")
 
-VALID_CATEGORIES = ("荤菜", "素菜", "汤")
+VALID_CATEGORIES = ("荤菜", "素菜", "汤", "外带")
+
+# 勾选"加主食"时追加到邮件里的固定主食
+RICE_DISH = {
+    "name": "米饭",
+    "fancy_name": "蒸汽艺术珍珠香米",
+    "category": "主食",
+    "cook_method": "蒸",
+    "time_minutes": 40,
+    "ingredients": [
+        {"name": "大米", "is_main": True, "amount": "2杯"},
+        {"name": "清水", "is_main": False, "amount": "米量1.2倍"},
+    ],
+    "recipe_steps": [
+        "大米淘洗两遍。",
+        "加水至没过米面一个指节。",
+        "电饭煲标准模式煮熟，跳闸后再焖10分钟更松软。",
+    ],
+}
 
 
 @app.get("/")
@@ -101,6 +119,8 @@ def api_notify():
     dishes = [d for d in (database.get_dish(i) for i in dish_ids) if d]
     if not dishes:
         return jsonify({"error": "菜品不存在"}), 404
+    if data.get("with_rice"):
+        dishes.append(RICE_DISH)
 
     try:
         to_addr = email_sender.send_menu_email(dishes, data.get("recipient"))

@@ -229,8 +229,9 @@ def pick_random_dishes(count):
                 continue  # 硬约束：主料不重复
             if relax_level < 1 and d["cook_method"] in used_methods:
                 continue
-            if relax_level < 2 and cat_count.get(d["category"], 0) >= quota.get(d["category"], 0):
-                continue
+            if (relax_level < 2 and d["category"] in quota
+                    and cat_count.get(d["category"], 0) >= quota[d["category"]]):
+                continue  # 荤/素/汤按配额；其他分类（如外带）不受配额限制
             picked.append(d)
             used_mains |= mains
             used_methods.add(d["cook_method"])

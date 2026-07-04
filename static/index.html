@@ -100,6 +100,19 @@
   .tag.cat-荤菜 { background: #fdeee4; color: var(--meat); }
   .tag.cat-素菜 { background: #ecf6e9; color: var(--veg); }
   .tag.cat-汤   { background: #e8f2fa; color: var(--soup); }
+  .tag.cat-外带 { background: #efeafa; color: #8a6fd1; }
+  .tag.cat-主食 { background: #f6efe2; color: #b08d57; }
+
+  .picker .rice-opt {
+    display: flex; align-items: center; gap: 6px; font-size: 14px;
+    color: var(--ink); cursor: pointer; user-select: none;
+  }
+  .picker .rice-opt input { width: auto; accent-color: var(--accent); cursor: pointer; }
+
+  .rice-img {
+    width: 100%; aspect-ratio: 4/3; display: flex; align-items: center; justify-content: center;
+    font-size: 76px; background: linear-gradient(160deg, #fdf6e9, #f3e3c3);
+  }
 
   /* ---------- 抽卡动效 ---------- */
   .flip { perspective: 1200px; min-height: 260px; }
@@ -240,6 +253,7 @@
     <label>今晚吃</label>
     <input id="count" type="number" min="1" max="10" value="4">
     <label>道菜</label>
+    <label class="rice-opt"><input id="with-rice" type="checkbox" checked>加主食（米饭）</label>
     <button id="draw">🎲 随机点菜</button>
     <span class="note">自动搭配：主料不重复，荤素平衡，做法多样</span>
   </div>
@@ -270,6 +284,20 @@
 const $ = s => document.querySelector(s);
 let allDishes = [];
 let lastPickedIds = [];
+let lastWithRice = false;
+
+const RICE_CARD = `<div class="card picked" style="cursor:default" onclick="event.stopPropagation()">
+  <div class="rice-img">🍚</div>
+  <div class="body">
+    <div class="name">米饭</div>
+    <div class="fancy">✦ 蒸汽艺术珍珠香米</div>
+    <div class="meta">
+      <span class="tag cat-主食">主食</span>
+      <span class="tag">蒸</span>
+      <span class="tag">⏱ 40分钟</span>
+    </div>
+  </div>
+</div>`;
 
 function cardHTML(d, picked, deletable) {
   return `<div class="card ${picked ? 'picked' : ''}" onclick="openDish(${d.id})">
@@ -350,12 +378,15 @@ async function draw() {
   const data = await res.json();
   if (!res.ok) { alert(data.error); resetBtn(); return; }
   lastPickedIds = data.dishes.map(d => d.id);
+  lastWithRice = $('#with-rice').checked;
 
   $('#result').style.display = 'block';
   $('#result-note').textContent = data.note || '';
 
-  // 先铺 N 张背面朝上的"老虎机"卡
-  $('#result-grid').innerHTML = data.dishes.map((d, i) => `
+  // 先铺 N 张背面朝上的"老虎机"卡（勾了主食就在末尾多一张米饭卡）
+  const backs = data.dishes.map(d => cardHTML(d, true));
+  if (lastWithRice) backs.push(RICE_CARD);
+  $('#result-grid').innerHTML = backs.map((back, i) => `
     <div class="flip" id="flip-${i}">
       <div class="flip-inner">
         <div class="flip-front">
@@ -363,14 +394,14 @@ async function draw() {
           <div class="slot-name">？？？</div>
           <div class="slot-hint">抽取中</div>
         </div>
-        <div class="flip-back">${cardHTML(d, true)}</div>
+        <div class="flip-back">${back}</div>
       </div>
     </div>`).join('');
   $('#result').scrollIntoView({ behavior: 'smooth' });
 
   // 每张卡快速滚动菜名，随后错峰依次翻开
   const pool = allDishes.length ? allDishes : data.dishes;
-  data.dishes.forEach((d, i) => {
+  backs.forEach((back, i) => {
     const flip = $(`#flip-${i}`);
     const emojiEl = flip.querySelector('.slot-emoji');
     const nameEl = flip.querySelector('.slot-name');
@@ -383,7 +414,7 @@ async function draw() {
     setTimeout(() => {
       clearInterval(timer);
       flip.classList.add('revealed', 'landing');
-      if (i === data.dishes.length - 1) {
+      if (i === backs.length - 1) {
         setTimeout(() => {
           confetti();
           $('#mail-panel').classList.add('show');
@@ -430,7 +461,7 @@ async function sendMail() {
     const res = await fetch('/api/notify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dish_ids: lastPickedIds, recipient }),
+      body: JSON.stringify({ dish_ids: lastPickedIds, recipient, with_rice: lastWithRice }),
     });
     const data = await res.json();
     if (res.ok) {

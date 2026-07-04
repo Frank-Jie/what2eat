@@ -16,7 +16,8 @@ CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "email_co
 
 REQUIRED_FIELDS = ("smtp_host", "smtp_port", "sender_email", "sender_password")
 
-CATEGORY_COLORS = {"荤菜": "#e0703f", "素菜": "#5a9e4b", "汤": "#3f7fb5"}
+CATEGORY_COLORS = {"荤菜": "#e0703f", "素菜": "#5a9e4b", "汤": "#3f7fb5",
+                   "外带": "#8a6fd1", "主食": "#b08d57"}
 
 
 class EmailNotConfigured(Exception):
