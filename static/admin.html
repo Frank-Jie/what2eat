@@ -83,6 +83,10 @@
         </select>
       </div>
     </div>
+    <div class="field">
+      <label>洋气菜名（高级法餐风，选填）</label>
+      <input id="fancy_name" placeholder="例如：蒜香黄油烤鸡翼">
+    </div>
     <div class="row">
       <div class="field">
         <label>烹饪方式 *</label>
@@ -149,6 +153,7 @@ $('#form').addEventListener('submit', async e => {
 
   const body = {
     name: $('#name').value.trim(),
+    fancy_name: $('#fancy_name').value.trim(),
     category: $('#category').value,
     cook_method: $('#cook_method').value.trim(),
     flavor: $('#flavor').value.trim(),

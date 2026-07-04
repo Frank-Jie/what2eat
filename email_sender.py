@@ -47,10 +47,14 @@ def build_html(dishes):
         steps = "".join(
             f'<li style="margin:4px 0;line-height:1.7">{s}</li>' for s in d["recipe_steps"]
         )
+        fancy = (
+            f'<div style="font-size:12px;color:#b08d57;font-style:italic;'
+            f'font-family:Georgia,serif;margin:2px 0 6px">&#10022; {d["fancy_name"]}</div>'
+        ) if d.get("fancy_name") else ""
         rows.append(f"""
         <div style="background:#fff;border-radius:12px;padding:18px 22px;margin-bottom:14px;
                     border:1px solid #f0e6d8">
-          <div style="font-size:18px;font-weight:bold;color:#3d3229;margin-bottom:6px">
+          <div style="font-size:18px;font-weight:bold;color:#3d3229;margin-bottom:2px">
             {d['name']}
             <span style="font-size:12px;font-weight:normal;color:{color};
                          background:{color}18;padding:2px 10px;border-radius:99px;margin-left:8px">
@@ -58,6 +62,7 @@ def build_html(dishes):
             <span style="font-size:12px;font-weight:normal;color:#9a8c7d;margin-left:6px">
               {d['cook_method']} · 约{d['time_minutes'] or '?'}分钟</span>
           </div>
+          {fancy}
           <div style="font-size:13px;color:#3d3229;margin:6px 0">
             <b>主料：</b>{mains or '—'}
             {f'&nbsp;&nbsp;<span style="color:#9a8c7d">辅料：{others}</span>' if others else ''}

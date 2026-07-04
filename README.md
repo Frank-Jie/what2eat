@@ -12,7 +12,7 @@ python app.py
 - 点菜页：<http://localhost:5000/>
 - 管理页（手动添加菜）：<http://localhost:5000/admin>
 
-首次启动会自动创建 `data.db` 并写入 20 道预置家常菜（不辣），同时在 `static/images/` 生成配图。
+首次启动会自动创建 `data.db` 并写入 11 道预置私房菜（不辣，每道菜配有一个"高级法餐风"洋气菜名），同时在 `static/images/` 生成配图。修改 `seed_data.py` 后删除 `data.db` 重启即可重建。
 
 ## 随机搭配规则
 

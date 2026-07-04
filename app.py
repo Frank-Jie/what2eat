@@ -111,6 +111,7 @@ def api_add_dish():
     dish_id = database.insert_dish(
         conn,
         name=name,
+        fancy_name=(data.get("fancy_name") or "").strip() or None,
         category=category,
         cook_method=cook_method,
         flavor=(data.get("flavor") or "").strip() or None,

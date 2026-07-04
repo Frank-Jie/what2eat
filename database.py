@@ -14,6 +14,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS dishes (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     name          TEXT NOT NULL UNIQUE,
+    fancy_name    TEXT,                     -- 高级法餐风菜名
     category      TEXT NOT NULL,            -- 荤菜 / 素菜 / 汤
     cook_method   TEXT NOT NULL,            -- 炖 / 炒 / 蒸 / 烧 ...
     flavor        TEXT,                     -- 咸鲜 / 酸甜 / 清淡 ...
@@ -56,6 +57,7 @@ def init_db():
             insert_dish(
                 conn,
                 name=dish["name"],
+                fancy_name=dish.get("fancy_name"),
                 category=dish["category"],
                 cook_method=dish["cook_method"],
                 flavor=dish["flavor"],
@@ -73,13 +75,13 @@ def init_db():
 
 
 def insert_dish(conn, *, name, category, cook_method, flavor, time_minutes,
-                image_path, steps, ingredients):
+                image_path, steps, ingredients, fancy_name=None):
     """写入一道菜及其食材，返回 dish_id。ingredients: [{name, is_main, amount}]"""
     cur = conn.execute(
-        """INSERT INTO dishes (name, category, cook_method, flavor, time_minutes,
+        """INSERT INTO dishes (name, fancy_name, category, cook_method, flavor, time_minutes,
                                image_path, recipe_steps)
-           VALUES (?, ?, ?, ?, ?, ?, ?)""",
-        (name, category, cook_method, flavor, time_minutes,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (name, fancy_name, category, cook_method, flavor, time_minutes,
          image_path, json.dumps(steps, ensure_ascii=False)),
     )
     dish_id = cur.lastrowid
@@ -100,6 +102,7 @@ def _dish_row_to_dict(row):
     return {
         "id": row["id"],
         "name": row["name"],
+        "fancy_name": row["fancy_name"],
         "category": row["category"],
         "cook_method": row["cook_method"],
         "flavor": row["flavor"],
