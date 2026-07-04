@@ -1,0 +1,112 @@
+# -*- coding: utf-8 -*-
+"""今晚吃什么 —— Flask 后端。
+
+启动：python app.py
+页面：http://localhost:5000/        点菜页
+     http://localhost:5000/admin   管理页（手动添加菜）
+"""
+from flask import Flask, jsonify, request, send_from_directory
+
+import database
+from image_gen import generate_dish_image
+
+app = Flask(__name__, static_folder="static", static_url_path="")
+
+VALID_CATEGORIES = ("荤菜", "素菜", "汤")
+
+
+@app.get("/")
+def index():
+    return send_from_directory(app.static_folder, "index.html")
+
+
+@app.get("/admin")
+def admin():
+    return send_from_directory(app.static_folder, "admin.html")
+
+
+@app.get("/api/dishes")
+def api_list_dishes():
+    return jsonify(database.list_dishes())
+
+
+@app.get("/api/dishes/<int:dish_id>")
+def api_get_dish(dish_id):
+    dish = database.get_dish(dish_id)
+    if dish is None:
+        return jsonify({"error": "菜品不存在"}), 404
+    return jsonify(dish)
+
+
+@app.get("/api/random")
+def api_random():
+    try:
+        count = int(request.args.get("count", 4))
+    except ValueError:
+        return jsonify({"error": "count 必须是数字"}), 400
+    if not 1 <= count <= 10:
+        return jsonify({"error": "count 需在 1-10 之间"}), 400
+    picked = database.pick_random_dishes(count)
+    return jsonify({
+        "requested": count,
+        "dishes": picked,
+        "note": None if len(picked) == count
+                else f"菜品库不足以凑齐 {count} 道主料互不重复的菜，已选出 {len(picked)} 道",
+    })
+
+
+@app.post("/api/dishes")
+def api_add_dish():
+    """管理页手动添加菜。配图自动生成占位插画；
+    后续接入 LLM 生图后替换 static/images/ 下同名文件即可。"""
+    data = request.get_json(silent=True) or {}
+
+    name = (data.get("name") or "").strip()
+    category = data.get("category")
+    cook_method = (data.get("cook_method") or "").strip()
+    ingredients = data.get("ingredients") or []
+    steps = [s.strip() for s in (data.get("steps") or []) if s.strip()]
+
+    if not name:
+        return jsonify({"error": "菜名不能为空"}), 400
+    if category not in VALID_CATEGORIES:
+        return jsonify({"error": "分类必须是 荤菜/素菜/汤"}), 400
+    if not cook_method:
+        return jsonify({"error": "烹饪方式不能为空"}), 400
+    if not any(i.get("is_main") for i in ingredients):
+        return jsonify({"error": "至少需要一个主料（用于搭配去重）"}), 400
+    if not steps:
+        return jsonify({"error": "制作步骤不能为空"}), 400
+
+    conn = database.get_conn()
+    exists = conn.execute("SELECT 1 FROM dishes WHERE name = ?", (name,)).fetchone()
+    if exists:
+        conn.close()
+        return jsonify({"error": f"「{name}」已存在"}), 409
+
+    emoji = (data.get("emoji") or "🍽️").strip() or "🍽️"
+    image_path = generate_dish_image(name, category, emoji)
+    dish_id = database.insert_dish(
+        conn,
+        name=name,
+        category=category,
+        cook_method=cook_method,
+        flavor=(data.get("flavor") or "").strip() or None,
+        time_minutes=data.get("time_minutes") or None,
+        image_path=image_path,
+        steps=steps,
+        ingredients=[
+            {"name": (i.get("name") or "").strip(),
+             "is_main": bool(i.get("is_main")),
+             "amount": (i.get("amount") or "").strip() or None}
+            for i in ingredients if (i.get("name") or "").strip()
+        ],
+    )
+    conn.commit()
+    conn.close()
+    return jsonify(database.get_dish(dish_id)), 201
+
+
+if __name__ == "__main__":
+    database.init_db()
+    app.run(host="127.0.0.1", port=5000, debug=False)

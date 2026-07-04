@@ -1,0 +1,198 @@
+# -*- coding: utf-8 -*-
+"""SQLite 数据库：建表、种子数据灌入、查询与写入。"""
+import json
+import os
+import random
+import sqlite3
+
+from image_gen import generate_dish_image
+from seed_data import DISHES
+
+DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data.db")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS dishes (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    name          TEXT NOT NULL UNIQUE,
+    category      TEXT NOT NULL,            -- 荤菜 / 素菜 / 汤
+    cook_method   TEXT NOT NULL,            -- 炖 / 炒 / 蒸 / 烧 ...
+    flavor        TEXT,                     -- 咸鲜 / 酸甜 / 清淡 ...
+    time_minutes  INTEGER,
+    image_path    TEXT,
+    recipe_steps  TEXT NOT NULL DEFAULT '[]',   -- JSON 数组
+    created_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS ingredients (
+    id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS dish_ingredients (
+    dish_id       INTEGER NOT NULL REFERENCES dishes(id) ON DELETE CASCADE,
+    ingredient_id INTEGER NOT NULL REFERENCES ingredients(id),
+    is_main       INTEGER NOT NULL DEFAULT 0,
+    amount        TEXT,
+    PRIMARY KEY (dish_id, ingredient_id)
+);
+"""
+
+
+def get_conn():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def init_db():
+    """建表；若 dishes 为空则灌入种子数据并生成配图。"""
+    conn = get_conn()
+    conn.executescript(SCHEMA)
+    count = conn.execute("SELECT COUNT(*) FROM dishes").fetchone()[0]
+    if count == 0:
+        for dish in DISHES:
+            image_path = generate_dish_image(dish["name"], dish["category"], dish["emoji"])
+            insert_dish(
+                conn,
+                name=dish["name"],
+                category=dish["category"],
+                cook_method=dish["cook_method"],
+                flavor=dish["flavor"],
+                time_minutes=dish["time_minutes"],
+                image_path=image_path,
+                steps=dish["steps"],
+                ingredients=[
+                    {"name": n, "is_main": m, "amount": a}
+                    for (n, m, a) in dish["ingredients"]
+                ],
+            )
+        conn.commit()
+        print(f"已初始化数据库并写入 {len(DISHES)} 道菜。")
+    conn.close()
+
+
+def insert_dish(conn, *, name, category, cook_method, flavor, time_minutes,
+                image_path, steps, ingredients):
+    """写入一道菜及其食材，返回 dish_id。ingredients: [{name, is_main, amount}]"""
+    cur = conn.execute(
+        """INSERT INTO dishes (name, category, cook_method, flavor, time_minutes,
+                               image_path, recipe_steps)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (name, category, cook_method, flavor, time_minutes,
+         image_path, json.dumps(steps, ensure_ascii=False)),
+    )
+    dish_id = cur.lastrowid
+    for ing in ingredients:
+        conn.execute("INSERT OR IGNORE INTO ingredients (name) VALUES (?)", (ing["name"],))
+        ing_id = conn.execute(
+            "SELECT id FROM ingredients WHERE name = ?", (ing["name"],)
+        ).fetchone()[0]
+        conn.execute(
+            """INSERT OR REPLACE INTO dish_ingredients
+               (dish_id, ingredient_id, is_main, amount) VALUES (?, ?, ?, ?)""",
+            (dish_id, ing_id, 1 if ing.get("is_main") else 0, ing.get("amount")),
+        )
+    return dish_id
+
+
+def _dish_row_to_dict(row):
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "category": row["category"],
+        "cook_method": row["cook_method"],
+        "flavor": row["flavor"],
+        "time_minutes": row["time_minutes"],
+        "image_path": row["image_path"],
+    }
+
+
+def list_dishes():
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT * FROM dishes ORDER BY CASE category WHEN '荤菜' THEN 0 WHEN '素菜' THEN 1 ELSE 2 END, id"
+    ).fetchall()
+    dishes = [_dish_row_to_dict(r) for r in rows]
+    for d in dishes:
+        d["main_ingredients"] = _main_ingredient_names(conn, d["id"])
+    conn.close()
+    return dishes
+
+
+def get_dish(dish_id):
+    conn = get_conn()
+    row = conn.execute("SELECT * FROM dishes WHERE id = ?", (dish_id,)).fetchone()
+    if row is None:
+        conn.close()
+        return None
+    dish = _dish_row_to_dict(row)
+    dish["recipe_steps"] = json.loads(row["recipe_steps"])
+    dish["ingredients"] = [
+        {"name": r["name"], "is_main": bool(r["is_main"]), "amount": r["amount"]}
+        for r in conn.execute(
+            """SELECT i.name, di.is_main, di.amount
+               FROM dish_ingredients di JOIN ingredients i ON i.id = di.ingredient_id
+               WHERE di.dish_id = ? ORDER BY di.is_main DESC, i.id""",
+            (dish_id,),
+        ).fetchall()
+    ]
+    conn.close()
+    return dish
+
+
+def _main_ingredient_names(conn, dish_id):
+    return [
+        r["name"]
+        for r in conn.execute(
+            """SELECT i.name FROM dish_ingredients di
+               JOIN ingredients i ON i.id = di.ingredient_id
+               WHERE di.dish_id = ? AND di.is_main = 1""",
+            (dish_id,),
+        ).fetchall()
+    ]
+
+
+def pick_random_dishes(count):
+    """随机抽取 count 道互补的菜。
+
+    硬约束：任意两道菜的主料不重复（始终保留）。
+    软约束（凑不够时逐级放宽）：
+      1. 荤/素/汤 按比例搭配（约一半荤菜，N>=3 时带一个汤）
+      2. 烹饪方式尽量不重样
+    """
+    dishes = list_dishes()
+    random.shuffle(dishes)
+
+    quota = _category_quota(count)
+
+    for relax_level in (0, 1, 2):  # 0=全部约束 1=放宽烹饪方式 2=再放宽荤素比例
+        picked, used_mains, used_methods, cat_count = [], set(), set(), {}
+        for d in dishes:
+            if len(picked) >= count:
+                break
+            mains = set(d["main_ingredients"])
+            if mains & used_mains:
+                continue  # 硬约束：主料不重复
+            if relax_level < 1 and d["cook_method"] in used_methods:
+                continue
+            if relax_level < 2 and cat_count.get(d["category"], 0) >= quota.get(d["category"], 0):
+                continue
+            picked.append(d)
+            used_mains |= mains
+            used_methods.add(d["cook_method"])
+            cat_count[d["category"]] = cat_count.get(d["category"], 0) + 1
+        if len(picked) >= count:
+            return picked
+    return picked  # 池子不够大时，返回能凑到的最多数量
+
+
+def _category_quota(count):
+    soup = 1 if count >= 3 else 0
+    meat = max(1, round((count - soup) * 0.55))
+    veg = count - soup - meat
+    return {"荤菜": meat, "素菜": max(veg, 0), "汤": soup}
+
+
+if __name__ == "__main__":
+    init_db()

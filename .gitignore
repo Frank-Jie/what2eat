@@ -1,0 +1,12 @@
+# 运行时生成
+data.db
+static/images/
+__pycache__/
+*.pyc
+
+# 虚拟环境
+.venv/
+venv/
+
+# 本地工具
+.claude/

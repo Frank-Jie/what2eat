@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>今晚吃什么</title>
+<style>
+  :root {
+    --bg: #faf6f0;
+    --card: #ffffff;
+    --ink: #3d3229;
+    --muted: #9a8c7d;
+    --accent: #e0703f;
+    --accent-soft: #fdeee4;
+    --meat: #e0703f;
+    --veg: #5a9e4b;
+    --soup: #3f7fb5;
+    --shadow: 0 2px 10px rgba(80, 60, 40, .08);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    background: var(--bg); color: var(--ink);
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 24px 20px 60px; }
+
+  header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 20px; }
+  header h1 { font-size: 28px; }
+  header h1 span { font-size: 22px; margin-right: 8px; }
+  header a { color: var(--muted); text-decoration: none; font-size: 14px; }
+  header a:hover { color: var(--accent); }
+
+  .picker {
+    background: var(--card); border-radius: 16px; box-shadow: var(--shadow);
+    padding: 22px 24px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  }
+  .picker label { font-size: 15px; color: var(--muted); }
+  .picker input {
+    width: 72px; padding: 10px 12px; font-size: 18px; text-align: center;
+    border: 2px solid #eee2d6; border-radius: 10px; outline: none;
+  }
+  .picker input:focus { border-color: var(--accent); }
+  .picker button {
+    padding: 12px 28px; font-size: 16px; font-weight: bold; color: #fff;
+    background: var(--accent); border: none; border-radius: 10px; cursor: pointer;
+    transition: transform .1s, box-shadow .2s;
+  }
+  .picker button:hover { box-shadow: 0 4px 14px rgba(224, 112, 63, .4); transform: translateY(-1px); }
+  .picker button:active { transform: translateY(0); }
+  .picker .note { font-size: 13px; color: var(--muted); }
+
+  #result { margin-top: 26px; display: none; }
+  #result h2 { font-size: 18px; margin-bottom: 14px; }
+  #result-note { font-size: 13px; color: var(--accent); margin: -8px 0 12px; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+
+  .card {
+    background: var(--card); border-radius: 14px; overflow: hidden;
+    box-shadow: var(--shadow); cursor: pointer;
+    transition: transform .15s, box-shadow .2s;
+    border: 2px solid transparent;
+  }
+  .card:hover { transform: translateY(-3px); box-shadow: 0 6px 18px rgba(80, 60, 40, .14); }
+  .card.picked { border-color: var(--accent); }
+  .card img { width: 100%; aspect-ratio: 4/3; display: block; object-fit: cover; background: #f4ece3; }
+  .card .body { padding: 12px 14px 14px; }
+  .card .name { font-size: 16px; font-weight: bold; margin-bottom: 6px; }
+  .card .meta { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tag {
+    font-size: 12px; padding: 2px 9px; border-radius: 999px; background: #f4ece3; color: var(--muted);
+  }
+  .tag.cat-荤菜 { background: #fdeee4; color: var(--meat); }
+  .tag.cat-素菜 { background: #ecf6e9; color: var(--veg); }
+  .tag.cat-汤   { background: #e8f2fa; color: var(--soup); }
+
+  #all { margin-top: 34px; }
+  #all h2 { font-size: 18px; margin-bottom: 14px; }
+
+  /* 弹窗 */
+  #overlay {
+    display: none; position: fixed; inset: 0; background: rgba(50, 38, 28, .5);
+    z-index: 10; align-items: flex-start; justify-content: center; padding: 40px 16px; overflow-y: auto;
+  }
+  #overlay.show { display: flex; }
+  .modal {
+    background: var(--card); border-radius: 18px; max-width: 640px; width: 100%;
+    overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.25);
+  }
+  .modal img { width: 100%; aspect-ratio: 4/3; object-fit: cover; display: block; background: #f4ece3; }
+  .modal .content { padding: 22px 26px 28px; }
+  .modal .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .modal h3 { font-size: 24px; }
+  .modal .close {
+    border: none; background: #f4ece3; color: var(--muted); width: 34px; height: 34px;
+    border-radius: 50%; font-size: 16px; cursor: pointer;
+  }
+  .modal .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+  .modal h4 { font-size: 15px; margin: 16px 0 8px; color: var(--accent); }
+  .ing-list { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ing {
+    font-size: 13px; padding: 5px 12px; border-radius: 999px; background: #f7f2ea; color: var(--ink);
+  }
+  .ing.main { background: var(--accent-soft); font-weight: bold; }
+  .ing .amt { color: var(--muted); font-weight: normal; margin-left: 4px; }
+  .steps { list-style: none; counter-reset: step; }
+  .steps li {
+    counter-increment: step; position: relative; padding: 8px 0 8px 40px;
+    font-size: 14.5px; line-height: 1.65;
+  }
+  .steps li::before {
+    content: counter(step); position: absolute; left: 0; top: 8px;
+    width: 26px; height: 26px; line-height: 26px; text-align: center;
+    background: var(--accent-soft); color: var(--accent); font-weight: bold;
+    border-radius: 50%; font-size: 13px;
+  }
+  .empty { color: var(--muted); font-size: 14px; padding: 30px 0; text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><span>🍚</span>今晚吃什么</h1>
+    <a href="/admin">＋ 管理菜品</a>
+  </header>
+
+  <div class="picker">
+    <label>今晚吃</label>
+    <input id="count" type="number" min="1" max="10" value="4">
+    <label>道菜</label>
+    <button id="draw">🎲 随机点菜</button>
+    <span class="note">自动搭配：主料不重复，荤素平衡，做法多样</span>
+  </div>
+
+  <section id="result">
+    <h2>🎉 今晚的菜单</h2>
+    <p id="result-note"></p>
+    <div class="grid" id="result-grid"></div>
+  </section>
+
+  <section id="all">
+    <h2>全部菜品</h2>
+    <div class="grid" id="all-grid"></div>
+  </section>
+</div>
+
+<div id="overlay">
+  <div class="modal" id="modal"></div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+
+function cardHTML(d, picked) {
+  return `<div class="card ${picked ? 'picked' : ''}" onclick="openDish(${d.id})">
+    <img src="${d.image_path}" alt="${d.name}" loading="lazy">
+    <div class="body">
+      <div class="name">${d.name}</div>
+      <div class="meta">
+        <span class="tag cat-${d.category}">${d.category}</span>
+        <span class="tag">${d.cook_method}</span>
+        ${d.flavor ? `<span class="tag">${d.flavor}</span>` : ''}
+        ${d.time_minutes ? `<span class="tag">⏱ ${d.time_minutes}分钟</span>` : ''}
+      </div>
+    </div>
+  </div>`;
+}
+
+async function loadAll() {
+  const dishes = await (await fetch('/api/dishes')).json();
+  $('#all-grid').innerHTML = dishes.length
+    ? dishes.map(d => cardHTML(d, false)).join('')
+    : '<p class="empty">还没有菜品，去管理页添加吧</p>';
+}
+
+async function draw() {
+  const count = $('#count').value;
+  const res = await fetch(`/api/random?count=${count}`);
+  const data = await res.json();
+  if (!res.ok) { alert(data.error); return; }
+  $('#result').style.display = 'block';
+  $('#result-note').textContent = data.note || '';
+  $('#result-grid').innerHTML = data.dishes.map(d => cardHTML(d, true)).join('');
+  $('#result').scrollIntoView({ behavior: 'smooth' });
+}
+
+async function openDish(id) {
+  const d = await (await fetch(`/api/dishes/${id}`)).json();
+  $('#modal').innerHTML = `
+    <img src="${d.image_path}" alt="${d.name}">
+    <div class="content">
+      <div class="head"><h3>${d.name}</h3>
+        <button class="close" onclick="closeModal()">✕</button></div>
+      <div class="meta">
+        <span class="tag cat-${d.category}">${d.category}</span>
+        <span class="tag">${d.cook_method}</span>
+        ${d.flavor ? `<span class="tag">${d.flavor}</span>` : ''}
+        ${d.time_minutes ? `<span class="tag">⏱ 约${d.time_minutes}分钟</span>` : ''}
+      </div>
+      <h4>🧺 食材（加粗为主料）</h4>
+      <div class="ing-list">
+        ${d.ingredients.map(i =>
+          `<span class="ing ${i.is_main ? 'main' : ''}">${i.name}${i.amount ? `<span class="amt">${i.amount}</span>` : ''}</span>`
+        ).join('')}
+      </div>
+      <h4>👨‍🍳 制作步骤</h4>
+      <ol class="steps">${d.recipe_steps.map(s => `<li>${s}</li>`).join('')}</ol>
+    </div>`;
+  $('#overlay').classList.add('show');
+}
+
+function closeModal() { $('#overlay').classList.remove('show'); }
+$('#overlay').addEventListener('click', e => { if (e.target.id === 'overlay') closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+$('#draw').addEventListener('click', draw);
+
+loadAll();
+</script>
+</body>
+</html>
