@@ -11,6 +11,7 @@ python app.py
 
 - 点菜页：<http://localhost:5000/>
 - 管理页（手动添加菜）：<http://localhost:5000/admin>
+- 回收站（恢复删除的菜）：<http://localhost:5000/trash>
 
 首次启动会自动创建 `data.db` 并写入 11 道预置私房菜（不辣，每道菜配有一个"高级法餐风"洋气菜名），同时在 `static/images/` 生成配图。修改 `seed_data.py` 后删除 `data.db` 重启即可重建。
 
@@ -38,6 +39,10 @@ python app.py
 | GET | `/api/dishes/<id>` | 菜品详情（食材 + 步骤） |
 | GET | `/api/random?count=N` | 随机抽取 N 道互补的菜（1-10） |
 | POST | `/api/dishes` | 添加菜品（管理页使用） |
+| DELETE | `/api/dishes/<id>` | 删除菜品（软删除，进回收站） |
+| POST | `/api/dishes/<id>/restore` | 从回收站恢复 |
+| POST | `/api/dishes/<id>/favorite` | 标记/取消喜欢 `{"favorite": true}` |
+| GET | `/api/dishes/deleted` | 回收站列表 |
 | POST | `/api/notify` | 把选好的菜单发送到邮箱 |
 
 ## 邮件通知配置

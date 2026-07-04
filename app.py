@@ -5,8 +5,6 @@
 页面：http://localhost:5000/        点菜页
      http://localhost:5000/admin   管理页（手动添加菜）
 """
-import os
-
 from flask import Flask, jsonify, request, send_from_directory
 
 import database
@@ -26,6 +24,11 @@ def index():
 @app.get("/admin")
 def admin():
     return send_from_directory(app.static_folder, "admin.html")
+
+
+@app.get("/trash")
+def trash():
+    return send_from_directory(app.static_folder, "trash.html")
 
 
 @app.get("/api/dishes")
@@ -60,17 +63,31 @@ def api_random():
 
 @app.delete("/api/dishes/<int:dish_id>")
 def api_delete_dish(dish_id):
-    dish = database.get_dish(dish_id)
-    if dish is None:
+    """软删除：菜进回收站，可在 /trash 页面恢复。"""
+    if not database.set_deleted(dish_id, True):
         return jsonify({"error": "菜品不存在"}), 404
-    image_path = database.delete_dish(dish_id)
-    if image_path:
-        file_path = os.path.join(app.static_folder, image_path.lstrip("/").replace("/", os.sep))
-        try:
-            os.remove(file_path)
-        except OSError:
-            pass  # 配图文件不存在或被占用不影响删除
-    return jsonify({"ok": True, "name": dish["name"]})
+    return jsonify({"ok": True})
+
+
+@app.post("/api/dishes/<int:dish_id>/restore")
+def api_restore_dish(dish_id):
+    if not database.set_deleted(dish_id, False):
+        return jsonify({"error": "菜品不存在"}), 404
+    return jsonify({"ok": True})
+
+
+@app.post("/api/dishes/<int:dish_id>/favorite")
+def api_favorite_dish(dish_id):
+    data = request.get_json(silent=True) or {}
+    favorite = bool(data.get("favorite"))
+    if not database.set_favorite(dish_id, favorite):
+        return jsonify({"error": "菜品不存在"}), 404
+    return jsonify({"ok": True, "favorite": favorite})
+
+
+@app.get("/api/dishes/deleted")
+def api_deleted_dishes():
+    return jsonify(database.list_deleted_dishes())
 
 
 @app.post("/api/notify")
@@ -118,10 +135,11 @@ def api_add_dish():
         return jsonify({"error": "制作步骤不能为空"}), 400
 
     conn = database.get_conn()
-    exists = conn.execute("SELECT 1 FROM dishes WHERE name = ?", (name,)).fetchone()
+    exists = conn.execute("SELECT is_deleted FROM dishes WHERE name = ?", (name,)).fetchone()
     if exists:
         conn.close()
-        return jsonify({"error": f"「{name}」已存在"}), 409
+        hint = "（在回收站里，可去回收站恢复）" if exists["is_deleted"] else ""
+        return jsonify({"error": f"「{name}」已存在{hint}"}), 409
 
     emoji = (data.get("emoji") or "🍽️").strip() or "🍽️"
     fancy_name = (data.get("fancy_name") or "").strip() or None

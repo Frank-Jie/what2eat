@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS dishes (
     time_minutes  INTEGER,
     image_path    TEXT,
     recipe_steps  TEXT NOT NULL DEFAULT '[]',   -- JSON 数组
+    is_favorite   INTEGER NOT NULL DEFAULT 0,   -- 喜欢标记
+    is_deleted    INTEGER NOT NULL DEFAULT 0,   -- 软删除（回收站）
     created_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 
@@ -46,10 +48,20 @@ def get_conn():
     return conn
 
 
+def _migrate(conn):
+    """老库升级：补齐后加的字段。"""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(dishes)")}
+    for col in ("is_favorite", "is_deleted"):
+        if col not in cols:
+            conn.execute(f"ALTER TABLE dishes ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0")
+    conn.commit()
+
+
 def init_db():
     """建表；若 dishes 为空则灌入种子数据并生成配图。"""
     conn = get_conn()
     conn.executescript(SCHEMA)
+    _migrate(conn)
     count = conn.execute("SELECT COUNT(*) FROM dishes").fetchone()[0]
     if count == 0:
         for dish in DISHES:
@@ -109,19 +121,56 @@ def _dish_row_to_dict(row):
         "flavor": row["flavor"],
         "time_minutes": row["time_minutes"],
         "image_path": row["image_path"],
+        "is_favorite": bool(row["is_favorite"]),
+        "is_deleted": bool(row["is_deleted"]),
     }
 
 
 def list_dishes():
+    """在架菜品，喜欢的排前面。"""
     conn = get_conn()
     rows = conn.execute(
-        "SELECT * FROM dishes ORDER BY CASE category WHEN '荤菜' THEN 0 WHEN '素菜' THEN 1 ELSE 2 END, id"
+        """SELECT * FROM dishes WHERE is_deleted = 0
+           ORDER BY is_favorite DESC,
+                    CASE category WHEN '荤菜' THEN 0 WHEN '素菜' THEN 1 ELSE 2 END, id"""
     ).fetchall()
     dishes = [_dish_row_to_dict(r) for r in rows]
     for d in dishes:
         d["main_ingredients"] = _main_ingredient_names(conn, d["id"])
     conn.close()
     return dishes
+
+
+def list_deleted_dishes():
+    """回收站里的菜。"""
+    conn = get_conn()
+    rows = conn.execute("SELECT * FROM dishes WHERE is_deleted = 1 ORDER BY id").fetchall()
+    dishes = [_dish_row_to_dict(r) for r in rows]
+    conn.close()
+    return dishes
+
+
+def set_deleted(dish_id, deleted):
+    """软删除 / 恢复。返回是否找到该菜。"""
+    conn = get_conn()
+    cur = conn.execute(
+        "UPDATE dishes SET is_deleted = ? WHERE id = ?", (1 if deleted else 0, dish_id)
+    )
+    conn.commit()
+    conn.close()
+    return cur.rowcount > 0
+
+
+def set_favorite(dish_id, favorite):
+    """标记 / 取消喜欢。返回是否找到该菜。"""
+    conn = get_conn()
+    cur = conn.execute(
+        "UPDATE dishes SET is_favorite = ? WHERE id = ? AND is_deleted = 0",
+        (1 if favorite else 0, dish_id),
+    )
+    conn.commit()
+    conn.close()
+    return cur.rowcount > 0
 
 
 def get_dish(dish_id):
@@ -189,19 +238,6 @@ def pick_random_dishes(count):
         if len(picked) >= count:
             return picked
     return picked  # 池子不够大时，返回能凑到的最多数量
-
-
-def delete_dish(dish_id):
-    """删除一道菜（关联食材记录级联删除），返回被删菜品的 image_path（无此菜返回 None）。"""
-    conn = get_conn()
-    row = conn.execute("SELECT image_path FROM dishes WHERE id = ?", (dish_id,)).fetchone()
-    if row is None:
-        conn.close()
-        return None
-    conn.execute("DELETE FROM dishes WHERE id = ?", (dish_id,))
-    conn.commit()
-    conn.close()
-    return row["image_path"] or ""
 
 
 def _category_quota(count):

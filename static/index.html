@@ -72,6 +72,17 @@
   .card:hover .del-dish { opacity: 1; }
   .del-dish:hover { background: #fff; color: #c0392b; }
   .del-dish.arm { opacity: 1; background: #c0392b; color: #fff; font-weight: bold; }
+  .fav-dish {
+    position: absolute; top: 8px; left: 8px; z-index: 2;
+    border: none; border-radius: 999px; cursor: pointer;
+    background: rgba(255,255,255,.92); color: var(--muted);
+    padding: 5px 9px; font-size: 14px; box-shadow: 0 1px 6px rgba(0,0,0,.15);
+    opacity: 0; transition: opacity .15s, transform .15s;
+  }
+  .card:hover .fav-dish { opacity: 1; }
+  .fav-dish.faved { opacity: 1; }
+  .fav-dish:hover { transform: scale(1.15); }
+  .name .heart { font-size: 13px; margin-left: 4px; }
   .card:hover { transform: translateY(-3px); box-shadow: 0 6px 18px rgba(80, 60, 40, .14); }
   .card.picked { border-color: var(--accent); }
   .card img { width: 100%; aspect-ratio: 4/3; display: block; object-fit: cover; background: #f4ece3; }
@@ -219,7 +230,10 @@
 <div class="wrap">
   <header>
     <h1><span>🍚</span>今晚吃什么</h1>
-    <a href="/admin">＋ 管理菜品</a>
+    <div>
+      <a href="/admin">＋ 管理菜品</a>&ensp;
+      <a href="/trash">♻ 回收站</a>
+    </div>
   </header>
 
   <div class="picker">
@@ -260,9 +274,11 @@ let lastPickedIds = [];
 function cardHTML(d, picked, deletable) {
   return `<div class="card ${picked ? 'picked' : ''}" onclick="openDish(${d.id})">
     ${deletable ? `<button class="del-dish" onclick="deleteDish(event, ${d.id})" title="删除这道菜">🗑</button>` : ''}
+    ${deletable ? `<button class="fav-dish ${d.is_favorite ? 'faved' : ''}" onclick="toggleFav(event, ${d.id})"
+        title="${d.is_favorite ? '取消喜欢' : '标记喜欢'}">${d.is_favorite ? '❤️' : '🤍'}</button>` : ''}
     <img src="${d.image_path}" alt="${d.name}" loading="lazy">
     <div class="body">
-      <div class="name">${d.name}</div>
+      <div class="name">${d.name}${!deletable && d.is_favorite ? '<span class="heart">❤️</span>' : ''}</div>
       ${d.fancy_name ? `<div class="fancy">✦ ${d.fancy_name}</div>` : ''}
       <div class="meta">
         <span class="tag cat-${d.category}">${d.category}</span>
@@ -298,6 +314,25 @@ async function deleteDish(event, id) {
   const data = await res.json();
   if (!res.ok) { alert(data.error); return; }
   loadAll();
+}
+
+/* ---------- 喜欢标记 ---------- */
+async function toggleFav(event, id) {
+  event.stopPropagation();
+  const btn = event.currentTarget;
+  const dish = allDishes.find(d => d.id === id);
+  if (!dish) return;
+  const next = !dish.is_favorite;
+  const res = await fetch(`/api/dishes/${id}/favorite`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ favorite: next }),
+  });
+  if (!res.ok) return;
+  dish.is_favorite = next;   // 只更新图标不重排，避免卡片在鼠标下跳动；下次刷新喜欢的排前面
+  btn.classList.toggle('faved', next);
+  btn.textContent = next ? '❤️' : '🤍';
+  btn.title = next ? '取消喜欢' : '标记喜欢';
 }
 
 /* ---------- 抽卡动效 ---------- */
