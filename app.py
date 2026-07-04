@@ -8,6 +8,7 @@
 from flask import Flask, jsonify, request, send_from_directory
 
 import database
+import email_sender
 from image_gen import generate_dish_image
 
 app = Flask(__name__, static_folder="static", static_url_path="")
@@ -53,6 +54,27 @@ def api_random():
         "note": None if len(picked) == count
                 else f"菜品库不足以凑齐 {count} 道主料互不重复的菜，已选出 {len(picked)} 道",
     })
+
+
+@app.post("/api/notify")
+def api_notify():
+    """把选好的菜单发送到邮箱。body: {dish_ids: [...], recipient?: "xx@xx.com"}"""
+    data = request.get_json(silent=True) or {}
+    dish_ids = data.get("dish_ids") or []
+    if not dish_ids:
+        return jsonify({"error": "dish_ids 不能为空"}), 400
+
+    dishes = [d for d in (database.get_dish(i) for i in dish_ids) if d]
+    if not dishes:
+        return jsonify({"error": "菜品不存在"}), 404
+
+    try:
+        to_addr = email_sender.send_menu_email(dishes, data.get("recipient"))
+    except email_sender.EmailNotConfigured as e:
+        return jsonify({"error": str(e)}), 503
+    except Exception as e:
+        return jsonify({"error": f"发送失败：{e}"}), 500
+    return jsonify({"ok": True, "recipient": to_addr})
 
 
 @app.post("/api/dishes")

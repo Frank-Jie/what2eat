@@ -1,0 +1,9 @@
+{
+  "_说明": "复制本文件为 email_config.json 再填写。QQ邮箱/163邮箱需在邮箱设置里开启 SMTP 服务并生成'授权码'，sender_password 填授权码而不是登录密码。",
+  "smtp_host": "smtp.qq.com",
+  "smtp_port": 465,
+  "use_ssl": true,
+  "sender_email": "你的发件邮箱@qq.com",
+  "sender_password": "SMTP授权码",
+  "default_recipient": "默认收件邮箱@example.com"
+}

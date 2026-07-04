@@ -45,8 +45,8 @@
     background: var(--accent); border: none; border-radius: 10px; cursor: pointer;
     transition: transform .1s, box-shadow .2s;
   }
-  .picker button:hover { box-shadow: 0 4px 14px rgba(224, 112, 63, .4); transform: translateY(-1px); }
-  .picker button:active { transform: translateY(0); }
+  .picker button:hover:not(:disabled) { box-shadow: 0 4px 14px rgba(224, 112, 63, .4); transform: translateY(-1px); }
+  .picker button:disabled { opacity: .6; cursor: wait; }
   .picker .note { font-size: 13px; color: var(--muted); }
 
   #result { margin-top: 26px; display: none; }
@@ -73,6 +73,88 @@
   .tag.cat-荤菜 { background: #fdeee4; color: var(--meat); }
   .tag.cat-素菜 { background: #ecf6e9; color: var(--veg); }
   .tag.cat-汤   { background: #e8f2fa; color: var(--soup); }
+
+  /* ---------- 抽卡动效 ---------- */
+  .flip { perspective: 1200px; min-height: 260px; }
+  .flip-inner {
+    position: relative; width: 100%; height: 100%;
+    transform-style: preserve-3d; transition: transform .65s cubic-bezier(.2, .7, .3, 1.1);
+  }
+  .flip.revealed .flip-inner { transform: rotateY(180deg); }
+  .flip-front, .flip-back {
+    backface-visibility: hidden; -webkit-backface-visibility: hidden;
+    border-radius: 14px; overflow: hidden;
+  }
+  .flip-front {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 12px;
+    background: linear-gradient(160deg, #ffb27d, var(--accent) 60%, #b8501f);
+    box-shadow: var(--shadow);
+    animation: cardPulse 0.9s ease-in-out infinite;
+  }
+  .flip-front::before {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,.35) 48%, transparent 62%);
+    background-size: 240% 100%;
+    animation: shine 1.1s linear infinite;
+  }
+  .flip-front .slot-emoji { font-size: 58px; filter: drop-shadow(0 4px 8px rgba(0,0,0,.25)); }
+  .flip-front .slot-name {
+    font-size: 17px; font-weight: bold; color: #fff; letter-spacing: 2px;
+    text-shadow: 0 2px 6px rgba(0,0,0,.3); min-height: 24px;
+  }
+  .flip-front .slot-hint { font-size: 12px; color: rgba(255,255,255,.75); letter-spacing: 4px; }
+  .flip-back { position: relative; transform: rotateY(180deg); height: 100%; }
+  .flip-back .card { height: 100%; border-color: var(--accent); }
+  .flip.revealed .flip-front { animation: none; }
+  .flip.landing .flip-back .card { animation: landPop .45s cubic-bezier(.2, .8, .3, 1.4); }
+
+  @keyframes cardPulse {
+    0%, 100% { transform: scale(1) rotate(0deg); }
+    50% { transform: scale(1.035) rotate(.6deg); }
+  }
+  @keyframes shine {
+    from { background-position: 120% 0; }
+    to   { background-position: -120% 0; }
+  }
+  @keyframes landPop {
+    0% { transform: scale(.92); }
+    60% { transform: scale(1.04); }
+    100% { transform: scale(1); }
+  }
+
+  /* 撒花 */
+  .confetti {
+    position: fixed; top: -14px; z-index: 99; pointer-events: none;
+    width: 10px; height: 14px; opacity: .95;
+    animation: confettiFall linear forwards;
+  }
+  @keyframes confettiFall {
+    to { transform: translateY(105vh) rotate(720deg); opacity: .7; }
+  }
+
+  /* ---------- 邮件面板 ---------- */
+  #mail-panel {
+    display: none; margin-top: 18px; background: var(--card); border-radius: 14px;
+    box-shadow: var(--shadow); padding: 16px 20px;
+    align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  #mail-panel.show { display: flex; }
+  #mail-panel .label { font-size: 14px; color: var(--muted); }
+  #mail-to {
+    flex: 1; min-width: 220px; padding: 10px 14px; font-size: 14px;
+    border: 2px solid #eee2d6; border-radius: 10px; outline: none;
+  }
+  #mail-to:focus { border-color: var(--accent); }
+  #send-mail {
+    padding: 10px 22px; font-size: 14px; font-weight: bold; color: #fff;
+    background: var(--soup); border: none; border-radius: 10px; cursor: pointer;
+  }
+  #send-mail:hover:not(:disabled) { box-shadow: 0 4px 12px rgba(63, 127, 181, .4); }
+  #send-mail:disabled { opacity: .6; cursor: wait; }
+  #mail-msg { font-size: 13px; width: 100%; }
+  #mail-msg.ok { color: var(--veg); }
+  #mail-msg.err { color: #c0392b; }
 
   #all { margin-top: 34px; }
   #all h2 { font-size: 18px; margin-bottom: 14px; }
@@ -136,6 +218,12 @@
     <h2>🎉 今晚的菜单</h2>
     <p id="result-note"></p>
     <div class="grid" id="result-grid"></div>
+    <div id="mail-panel">
+      <span class="label">📧 把菜单发给</span>
+      <input id="mail-to" type="email" placeholder="收件邮箱（留空则用配置里的默认收件人）">
+      <button id="send-mail">发送菜单</button>
+      <span id="mail-msg"></span>
+    </div>
   </section>
 
   <section id="all">
@@ -150,6 +238,8 @@
 
 <script>
 const $ = s => document.querySelector(s);
+let allDishes = [];
+let lastPickedIds = [];
 
 function cardHTML(d, picked) {
   return `<div class="card ${picked ? 'picked' : ''}" onclick="openDish(${d.id})">
@@ -167,23 +257,126 @@ function cardHTML(d, picked) {
 }
 
 async function loadAll() {
-  const dishes = await (await fetch('/api/dishes')).json();
-  $('#all-grid').innerHTML = dishes.length
-    ? dishes.map(d => cardHTML(d, false)).join('')
+  allDishes = await (await fetch('/api/dishes')).json();
+  $('#all-grid').innerHTML = allDishes.length
+    ? allDishes.map(d => cardHTML(d, false)).join('')
     : '<p class="empty">还没有菜品，去管理页添加吧</p>';
 }
 
+/* ---------- 抽卡动效 ---------- */
+const EMOJIS = ['🍲','🥩','🍖','🍗','🐟','🥘','🍤','🍅','🥦','🍆','🥬','🍄','🥣','🍜','🥟','🍳'];
+
 async function draw() {
   const count = $('#count').value;
+  const btn = $('#draw');
+  btn.disabled = true;
+  btn.textContent = '🎰 抽取中…';
+  $('#mail-panel').classList.remove('show');
+  $('#mail-msg').textContent = '';
+
   const res = await fetch(`/api/random?count=${count}`);
   const data = await res.json();
-  if (!res.ok) { alert(data.error); return; }
+  if (!res.ok) { alert(data.error); resetBtn(); return; }
+  lastPickedIds = data.dishes.map(d => d.id);
+
   $('#result').style.display = 'block';
   $('#result-note').textContent = data.note || '';
-  $('#result-grid').innerHTML = data.dishes.map(d => cardHTML(d, true)).join('');
+
+  // 先铺 N 张背面朝上的"老虎机"卡
+  $('#result-grid').innerHTML = data.dishes.map((d, i) => `
+    <div class="flip" id="flip-${i}">
+      <div class="flip-inner">
+        <div class="flip-front">
+          <div class="slot-emoji">🍚</div>
+          <div class="slot-name">？？？</div>
+          <div class="slot-hint">抽取中</div>
+        </div>
+        <div class="flip-back">${cardHTML(d, true)}</div>
+      </div>
+    </div>`).join('');
   $('#result').scrollIntoView({ behavior: 'smooth' });
+
+  // 每张卡快速滚动菜名，随后错峰依次翻开
+  const pool = allDishes.length ? allDishes : data.dishes;
+  data.dishes.forEach((d, i) => {
+    const flip = $(`#flip-${i}`);
+    const emojiEl = flip.querySelector('.slot-emoji');
+    const nameEl = flip.querySelector('.slot-name');
+    const timer = setInterval(() => {
+      const r = pool[Math.floor(Math.random() * pool.length)];
+      emojiEl.textContent = EMOJIS[Math.floor(Math.random() * EMOJIS.length)];
+      nameEl.textContent = r.name;
+    }, 70);
+
+    setTimeout(() => {
+      clearInterval(timer);
+      flip.classList.add('revealed', 'landing');
+      if (i === data.dishes.length - 1) {
+        setTimeout(() => {
+          confetti();
+          $('#mail-panel').classList.add('show');
+          resetBtn();
+        }, 500);
+      }
+    }, 1100 + i * 480);
+  });
 }
 
+function resetBtn() {
+  const btn = $('#draw');
+  btn.disabled = false;
+  btn.textContent = '🎲 随机点菜';
+}
+
+function confetti() {
+  const colors = ['#e0703f', '#f2b04d', '#5a9e4b', '#3f7fb5', '#d94f6c', '#8a6fd1'];
+  for (let i = 0; i < 80; i++) {
+    const p = document.createElement('div');
+    p.className = 'confetti';
+    p.style.left = Math.random() * 100 + 'vw';
+    p.style.background = colors[Math.floor(Math.random() * colors.length)];
+    p.style.animationDuration = (1.6 + Math.random() * 1.6) + 's';
+    p.style.animationDelay = (Math.random() * .5) + 's';
+    p.style.transform = `rotate(${Math.random() * 360}deg)`;
+    if (Math.random() < .4) p.style.borderRadius = '50%';
+    document.body.appendChild(p);
+    setTimeout(() => p.remove(), 4000);
+  }
+}
+
+/* ---------- 发送邮件 ---------- */
+async function sendMail() {
+  if (!lastPickedIds.length) return;
+  const btn = $('#send-mail');
+  const msg = $('#mail-msg');
+  const recipient = $('#mail-to').value.trim();
+  localStorage.setItem('mailTo', recipient);
+  btn.disabled = true;
+  btn.textContent = '发送中…';
+  msg.textContent = '';
+  try {
+    const res = await fetch('/api/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dish_ids: lastPickedIds, recipient }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      msg.className = 'ok';
+      msg.textContent = `✅ 已发送到 ${data.recipient}，今天的菜选好啦！`;
+    } else {
+      msg.className = 'err';
+      msg.textContent = `❌ ${data.error}`;
+    }
+  } catch (e) {
+    msg.className = 'err';
+    msg.textContent = '❌ 网络错误，请重试';
+  }
+  btn.disabled = false;
+  btn.textContent = '发送菜单';
+}
+
+/* ---------- 菜谱弹窗 ---------- */
 async function openDish(id) {
   const d = await (await fetch(`/api/dishes/${id}`)).json();
   $('#modal').innerHTML = `
@@ -213,6 +406,8 @@ function closeModal() { $('#overlay').classList.remove('show'); }
 $('#overlay').addEventListener('click', e => { if (e.target.id === 'overlay') closeModal(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 $('#draw').addEventListener('click', draw);
+$('#send-mail').addEventListener('click', sendMail);
+$('#mail-to').value = localStorage.getItem('mailTo') || '';
 
 loadAll();
 </script>

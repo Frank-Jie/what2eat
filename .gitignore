@@ -1,3 +1,6 @@
+# 邮箱凭据（本地私密配置，勿提交）
+email_config.json
+
 # 运行时生成
 data.db
 static/images/

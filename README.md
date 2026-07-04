@@ -38,6 +38,15 @@ python app.py
 | GET | `/api/dishes/<id>` | 菜品详情（食材 + 步骤） |
 | GET | `/api/random?count=N` | 随机抽取 N 道互补的菜（1-10） |
 | POST | `/api/dishes` | 添加菜品（管理页使用） |
+| POST | `/api/notify` | 把选好的菜单发送到邮箱 |
+
+## 邮件通知配置
+
+点菜完成后可一键把菜单（含做法和买菜清单）发到指定邮箱。首次使用需配置：
+
+1. 复制 `email_config.example.json` 为 `email_config.json`（已在 .gitignore 中，不会被提交）
+2. 填写 SMTP 服务器、发件邮箱和授权码（QQ/163 邮箱需在邮箱设置中开启 SMTP 并生成**授权码**，不是登录密码）
+3. `default_recipient` 为默认收件人，页面上也可以临时填写其他收件邮箱
 
 ## 后续计划
 
