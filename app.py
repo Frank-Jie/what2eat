@@ -66,17 +66,18 @@ def api_get_dish(dish_id):
 def api_random():
     try:
         count = int(request.args.get("count", 4))
+        max_time = request.args.get("max_time")
+        max_time = int(max_time) if max_time else None
     except ValueError:
-        return jsonify({"error": "count 必须是数字"}), 400
+        return jsonify({"error": "count/max_time 必须是数字"}), 400
     if not 1 <= count <= 10:
         return jsonify({"error": "count 需在 1-10 之间"}), 400
-    picked = database.pick_random_dishes(count)
-    return jsonify({
-        "requested": count,
-        "dishes": picked,
-        "note": None if len(picked) == count
-                else f"菜品库不足以凑齐 {count} 道主料互不重复的菜，已选出 {len(picked)} 道",
-    })
+    picked = database.pick_random_dishes(count, max_minutes=max_time)
+    note = None
+    if len(picked) < count:
+        reason = f"（已排除超过{max_time}分钟的菜）" if max_time else ""
+        note = f"菜品库不足以凑齐 {count} 道主料互不重复的菜{reason}，已选出 {len(picked)} 道"
+    return jsonify({"requested": count, "dishes": picked, "note": note})
 
 
 @app.delete("/api/dishes/<int:dish_id>")
@@ -101,6 +102,19 @@ def api_favorite_dish(dish_id):
     if not database.set_favorite(dish_id, favorite):
         return jsonify({"error": "菜品不存在"}), 404
     return jsonify({"ok": True, "favorite": favorite})
+
+
+@app.post("/api/dishes/<int:dish_id>/ratings")
+def api_add_rating(dish_id):
+    """记录当天吃这道菜的评价。body: {stars: 1-5, comment?: "..."}"""
+    data = request.get_json(silent=True) or {}
+    stars = data.get("stars")
+    if not isinstance(stars, int) or not 1 <= stars <= 5:
+        return jsonify({"error": "stars 必须是 1-5 的整数"}), 400
+    comment = (data.get("comment") or "").strip()
+    if not database.add_rating(dish_id, stars, comment):
+        return jsonify({"error": "菜品不存在"}), 404
+    return jsonify(database.get_dish(dish_id)), 201
 
 
 @app.get("/api/dishes/deleted")

@@ -236,6 +236,32 @@
     background: var(--accent-soft); color: var(--accent); font-weight: bold;
     border-radius: 50%; font-size: 13px;
   }
+
+  /* ---------- 打分区 ---------- */
+  .star-tag { background: #fdf3d8; color: #c9922a; }
+  .rate-box { background: #faf6ee; border-radius: 12px; padding: 14px 16px; }
+  .star-input { font-size: 26px; letter-spacing: 4px; cursor: pointer; user-select: none; }
+  .star-input span { color: #ddd2c2; transition: color .1s, transform .1s; display: inline-block; }
+  .star-input span.on { color: #f2b04d; }
+  .star-input span:hover { transform: scale(1.2); }
+  .rate-row { display: flex; gap: 8px; margin-top: 10px; }
+  .rate-row input {
+    flex: 1; padding: 9px 12px; font-size: 14px; border: 2px solid #eee2d6;
+    border-radius: 9px; outline: none; background: #fff;
+  }
+  .rate-row input:focus { border-color: var(--accent); }
+  .rate-row button {
+    padding: 9px 18px; font-size: 14px; font-weight: bold; color: #fff;
+    background: var(--accent); border: none; border-radius: 9px; cursor: pointer;
+  }
+  .rate-msg { font-size: 12px; margin-top: 6px; color: #c0392b; }
+  .rate-history { margin-top: 12px; }
+  .rate-item {
+    padding: 8px 0; border-top: 1px dashed #eee2d6; font-size: 13.5px; line-height: 1.6;
+  }
+  .rate-item .rstars { color: #f2b04d; letter-spacing: 2px; }
+  .rate-item .rdate { color: var(--muted); font-size: 12px; margin-left: 8px; }
+  .rate-item .rtext { color: var(--ink); margin-top: 2px; }
   .empty { color: var(--muted); font-size: 14px; padding: 30px 0; text-align: center; }
 </style>
 </head>
@@ -254,6 +280,7 @@
     <input id="count" type="number" min="1" max="10" value="4">
     <label>道菜</label>
     <label class="rice-opt"><input id="with-rice" type="checkbox" checked>加主食（米饭）</label>
+    <label class="rice-opt" title="排除制作时间超过30分钟的菜"><input id="quick-only" type="checkbox">⏰ 时间紧张（只要快手菜）</label>
     <button id="draw">🎲 随机点菜</button>
     <span class="note">自动搭配：主料不重复，荤素平衡，做法多样</span>
   </div>
@@ -313,6 +340,7 @@ function cardHTML(d, picked, deletable) {
         <span class="tag">${d.cook_method}</span>
         ${d.flavor ? `<span class="tag">${d.flavor}</span>` : ''}
         ${d.time_minutes ? `<span class="tag">⏱ ${d.time_minutes}分钟</span>` : ''}
+        ${d.avg_stars ? `<span class="tag star-tag">⭐ ${d.avg_stars}</span>` : ''}
       </div>
     </div>
   </div>`;
@@ -374,7 +402,8 @@ async function draw() {
   $('#mail-panel').classList.remove('show');
   $('#mail-msg').textContent = '';
 
-  const res = await fetch(`/api/random?count=${count}`);
+  const quick = $('#quick-only').checked ? '&max_time=30' : '';
+  const res = await fetch(`/api/random?count=${count}${quick}`);
   const data = await res.json();
   if (!res.ok) { alert(data.error); resetBtn(); return; }
   lastPickedIds = data.dishes.map(d => d.id);
@@ -479,9 +508,56 @@ async function sendMail() {
   btn.textContent = '发送菜单';
 }
 
-/* ---------- 菜谱弹窗 ---------- */
+/* ---------- 菜谱弹窗 + 打分 ---------- */
+let modalStars = 0;
+
+function ratingHTML(d) {
+  const history = (d.ratings || []).map(r => `
+    <div class="rate-item">
+      <span class="rstars">${'★'.repeat(r.stars)}${'☆'.repeat(5 - r.stars)}</span>
+      <span class="rdate">${r.created_at.slice(0, 16)}</span>
+      ${r.comment ? `<div class="rtext">${r.comment}</div>` : ''}
+    </div>`).join('');
+  return `
+    <h4>📝 今日点评</h4>
+    <div class="rate-box">
+      <div class="star-input" id="star-input">
+        ${[1,2,3,4,5].map(n => `<span data-n="${n}" onclick="setStars(${n})">★</span>`).join('')}
+      </div>
+      <div class="rate-row">
+        <input id="rate-comment" maxlength="200" placeholder="今天吃着怎么样？（可选）">
+        <button onclick="submitRating(${d.id})">保存</button>
+      </div>
+      <div class="rate-msg" id="rate-msg"></div>
+      <div class="rate-history">${history || ''}</div>
+    </div>`;
+}
+
+function setStars(n) {
+  modalStars = n;
+  document.querySelectorAll('#star-input span').forEach(s =>
+    s.classList.toggle('on', +s.dataset.n <= n));
+}
+
+async function submitRating(id) {
+  const msg = $('#rate-msg');
+  if (!modalStars) { msg.textContent = '请先点星星打个分～'; return; }
+  const res = await fetch(`/api/dishes/${id}/ratings`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ stars: modalStars, comment: $('#rate-comment').value.trim() }),
+  });
+  if (res.ok) {
+    openDish(id);      // 重新渲染弹窗，历史里出现刚才那条
+    loadAll();         // 刷新卡片上的平均星级
+  } else {
+    msg.textContent = (await res.json()).error;
+  }
+}
+
 async function openDish(id) {
   const d = await (await fetch(`/api/dishes/${id}`)).json();
+  modalStars = 0;
   $('#modal').innerHTML = `
     <img src="${d.image_path}" alt="${d.name}">
     <div class="content">
@@ -502,6 +578,7 @@ async function openDish(id) {
       </div>
       <h4>👨‍🍳 制作步骤</h4>
       <ol class="steps">${d.recipe_steps.map(s => `<li>${s}</li>`).join('')}</ol>
+      ${ratingHTML(d)}
     </div>`;
   $('#overlay').classList.add('show');
 }

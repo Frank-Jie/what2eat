@@ -21,6 +21,8 @@ python app.py
 - **软约束**（凑不够时逐级放宽）：荤/素/汤 按比例搭配；烹饪方式尽量不重样
 - **外带类**（食堂盲盒、山姆预制菜等）不受荤素配额限制，随缘出现
 - 勾选「加主食（米饭）」后，结果和邮件里会多一份米饭（买菜清单自动加大米）
+- 勾选「时间紧张（只要快手菜）」后，制作时间超过 30 分钟的菜自动排除
+- 菜谱弹窗底部可给当天吃的菜打 1-5 星并写评语，自动记录时间；卡片显示平均星级
 
 ## 项目结构
 
@@ -44,6 +46,7 @@ python app.py
 | DELETE | `/api/dishes/<id>` | 删除菜品（软删除，进回收站） |
 | POST | `/api/dishes/<id>/restore` | 从回收站恢复 |
 | POST | `/api/dishes/<id>/favorite` | 标记/取消喜欢 `{"favorite": true}` |
+| POST | `/api/dishes/<id>/ratings` | 记录当天评价 `{"stars": 1-5, "comment": "..."}` |
 | GET | `/api/dishes/deleted` | 回收站列表 |
 | POST | `/api/notify` | 把选好的菜单发送到邮箱 |
 

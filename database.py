@@ -38,6 +38,14 @@ CREATE TABLE IF NOT EXISTS dish_ingredients (
     amount        TEXT,
     PRIMARY KEY (dish_id, ingredient_id)
 );
+
+CREATE TABLE IF NOT EXISTS ratings (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    dish_id    INTEGER NOT NULL REFERENCES dishes(id) ON DELETE CASCADE,
+    stars      INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 5),
+    comment    TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
 """
 
 
@@ -127,14 +135,22 @@ def _dish_row_to_dict(row):
 
 
 def list_dishes():
-    """在架菜品，喜欢的排前面。"""
+    """在架菜品，喜欢的排前面，附带评分统计。"""
     conn = get_conn()
     rows = conn.execute(
-        """SELECT * FROM dishes WHERE is_deleted = 0
-           ORDER BY is_favorite DESC,
-                    CASE category WHEN '荤菜' THEN 0 WHEN '素菜' THEN 1 ELSE 2 END, id"""
+        """SELECT d.*, AVG(r.stars) AS avg_stars, COUNT(r.id) AS rating_count
+           FROM dishes d LEFT JOIN ratings r ON r.dish_id = d.id
+           WHERE d.is_deleted = 0
+           GROUP BY d.id
+           ORDER BY d.is_favorite DESC,
+                    CASE d.category WHEN '荤菜' THEN 0 WHEN '素菜' THEN 1 ELSE 2 END, d.id"""
     ).fetchall()
-    dishes = [_dish_row_to_dict(r) for r in rows]
+    dishes = []
+    for r in rows:
+        d = _dish_row_to_dict(r)
+        d["avg_stars"] = round(r["avg_stars"], 1) if r["avg_stars"] is not None else None
+        d["rating_count"] = r["rating_count"]
+        dishes.append(d)
     for d in dishes:
         d["main_ingredients"] = _main_ingredient_names(conn, d["id"])
     conn.close()
@@ -190,8 +206,31 @@ def get_dish(dish_id):
             (dish_id,),
         ).fetchall()
     ]
+    dish["ratings"] = [
+        {"stars": r["stars"], "comment": r["comment"], "created_at": r["created_at"]}
+        for r in conn.execute(
+            "SELECT stars, comment, created_at FROM ratings WHERE dish_id = ? ORDER BY id DESC",
+            (dish_id,),
+        ).fetchall()
+    ]
     conn.close()
     return dish
+
+
+def add_rating(dish_id, stars, comment):
+    """给一道菜记一条当天的评分，返回是否成功（菜不存在返回 False）。"""
+    conn = get_conn()
+    exists = conn.execute("SELECT 1 FROM dishes WHERE id = ?", (dish_id,)).fetchone()
+    if not exists:
+        conn.close()
+        return False
+    conn.execute(
+        "INSERT INTO ratings (dish_id, stars, comment) VALUES (?, ?, ?)",
+        (dish_id, stars, comment or None),
+    )
+    conn.commit()
+    conn.close()
+    return True
 
 
 def _main_ingredient_names(conn, dish_id):
@@ -206,15 +245,19 @@ def _main_ingredient_names(conn, dish_id):
     ]
 
 
-def pick_random_dishes(count):
+def pick_random_dishes(count, max_minutes=None):
     """随机抽取 count 道互补的菜。
 
-    硬约束：任意两道菜的主料不重复（始终保留）。
+    硬约束：任意两道菜的主料不重复（始终保留）；
+           max_minutes 给定时排除制作时间超过它的菜（时间未知的保留）。
     软约束（凑不够时逐级放宽）：
       1. 荤/素/汤 按比例搭配（约一半荤菜，N>=3 时带一个汤）
       2. 烹饪方式尽量不重样
     """
     dishes = list_dishes()
+    if max_minutes is not None:
+        dishes = [d for d in dishes
+                  if d["time_minutes"] is None or d["time_minutes"] <= max_minutes]
     random.shuffle(dishes)
 
     quota = _category_quota(count)
